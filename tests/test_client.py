@@ -5,14 +5,17 @@ ask, and it answers a lapsed session with a login page and HTTP 200. All three
 are handled, and none of it was tested: a build reaches this code every night
 and a checkout never does, because the fixtures answer first.
 
-Nothing here opens a socket. `urllib.request.urlopen` is replaced for the
+Nothing here opens a socket. The generator's opener is replaced for the
 length of a test, and `time.sleep` with it, so a backoff of eighty-five
-seconds costs nothing.
+seconds costs nothing. Where the connecting itself is tested, it is
+`socket.getaddrinfo` and `socket.create_connection` that are stood in for.
 """
 
+import errno
 import io
 import json
 import os
+import socket
 import sys
 import unittest
 import urllib.error
@@ -53,7 +56,7 @@ class Wire:
         self.asked = []
         self.slept = []
 
-    def urlopen(self, req, timeout=None):
+    def open(self, req, timeout=None):
         self.asked.append(req)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
@@ -64,13 +67,13 @@ class Wire:
         self.slept.append(seconds)
 
     def __enter__(self):
-        self.keep = urllib.request.urlopen, tt.time.sleep
-        urllib.request.urlopen = self.urlopen
+        self.keep = tt._OPENER, tt.time.sleep
+        tt._OPENER = self
         tt.time.sleep = self.sleep
         return self
 
     def __exit__(self, *exc):
-        urllib.request.urlopen, tt.time.sleep = self.keep
+        tt._OPENER, tt.time.sleep = self.keep
         return False
 
 
@@ -137,6 +140,88 @@ class Retrying(unittest.TestCase):
         with Wire(http(429), Answer(b"ok")):
             tt.open_url("req", 30)
         self.assertIn("retrying", self.said.getvalue())
+
+
+class AFailureToConnect(unittest.TestCase):
+    """Says which address failed, and how.
+
+    The school's host answers on IPv4 and IPv6, and a machine with no IPv6
+    route reported only the second failure: an IPv4 timeout came out as
+    "Cannot assign requested address", on a Lambda and on a GitHub runner, and
+    both times it read as an IPv6 problem."""
+
+    V4 = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("148.251.77.16", 443))
+    V6 = (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2a01:4f8:202:41d1::1", 443, 0, 0))
+
+    def connecting(self, answers):
+        """Stand in for the resolver and the connect, one answer per address."""
+        tried = []
+
+        def create_connection(address, timeout=None, source_address=None):
+            tried.append(address)
+            answer = answers[address[0]]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        keep = socket.getaddrinfo, socket.create_connection
+        socket.getaddrinfo = lambda *args, **kw: [self.V4, self.V6]
+        socket.create_connection = create_connection
+        self.addCleanup(lambda: setattr(socket, "getaddrinfo", keep[0]))
+        self.addCleanup(lambda: setattr(socket, "create_connection", keep[1]))
+        return tried
+
+    def test_every_address_is_named_with_what_went_wrong_there(self):
+        self.connecting({
+            "148.251.77.16": TimeoutError("timed out"),
+            "2a01:4f8:202:41d1::1": OSError(errno.EADDRNOTAVAIL,
+                                            "Cannot assign requested address")})
+        with self.assertRaises(OSError) as caught:
+            tt._connect(("tera.edupage.org", 443), 30)
+        said = str(caught.exception)
+        self.assertIn("cannot reach tera.edupage.org:443", said)
+        self.assertIn("148.251.77.16: timed out", said)
+        self.assertIn("2a01:4f8:202:41d1::1: no IPv6 route here", said)
+
+    def test_an_ipv6_address_that_answers_some_other_way_is_not_called_unrouted(self):
+        self.connecting({
+            "148.251.77.16": TimeoutError("timed out"),
+            "2a01:4f8:202:41d1::1": ConnectionRefusedError(errno.ECONNREFUSED,
+                                                          "Connection refused")})
+        with self.assertRaises(OSError) as caught:
+            tt._connect(("tera.edupage.org", 443), 30)
+        self.assertNotIn("no IPv6 route", str(caught.exception))
+        self.assertIn("Connection refused", str(caught.exception))
+
+    def test_only_an_ipv6_address_is_said_to_have_no_ipv6_route(self):
+        """EADDRNOTAVAIL on IPv4 is a machine out of local ports, not a
+        missing route, and calling it IPv6 would mislead the other way."""
+        self.connecting({
+            "148.251.77.16": OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address"),
+            "2a01:4f8:202:41d1::1": TimeoutError("timed out")})
+        with self.assertRaises(OSError) as caught:
+            tt._connect(("tera.edupage.org", 443), 30)
+        self.assertIn(f"148.251.77.16: [Errno {errno.EADDRNOTAVAIL}]", str(caught.exception))
+        self.assertNotIn("no IPv6 route", str(caught.exception))
+
+    def test_the_first_address_that_answers_is_the_connection(self):
+        tried = self.connecting({"148.251.77.16": TimeoutError("timed out"),
+                                 "2a01:4f8:202:41d1::1": "a socket"})
+        self.assertEqual(tt._connect(("tera.edupage.org", 443), 30), "a socket")
+        self.assertEqual([a[0] for a in tried], ["148.251.77.16", "2a01:4f8:202:41d1::1"])
+
+    def test_every_request_connects_that_way(self):
+        """Through the generator's own opener, whose HTTPS connections connect
+        with _connect — and not through the stock handler beside it."""
+        handlers = [h for h in tt._OPENER.handlers
+                    if isinstance(h, urllib.request.HTTPSHandler)]
+        self.assertEqual([type(h) for h in handlers], [tt._HTTPSHandler])
+        opened = []
+        handlers[0].do_open = lambda connection, req, **kw: opened.append(connection)
+        handlers[0].https_open("a request")
+        self.assertEqual(opened, [tt._HTTPSConnection], "the stock connection is used")
+        self.assertIs(tt._HTTPSConnection("tera.edupage.org")._create_connection,
+                      tt._connect)
 
 
 class TheSession(unittest.TestCase):

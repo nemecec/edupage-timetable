@@ -1782,8 +1782,9 @@ rendered. Then it asks two questions.
 
 The answers are asked for rather than fetched. **The school's server does not
 answer a GitHub runner.** A connection to it times out over IPv4, and a runner
-has no route to its IPv6 address, so Python reports `Network is unreachable`,
-which names the second address and not the cause. AWS is answered normally,
+has no route to its IPv6 address. A failed connect names every address and
+what each one did, because Python's own error names only the last (see
+*Talking to EduPage*). AWS is answered normally,
 which is why the nightly rebuild has always worked. So the workflow assumes the
 role it already holds, asks the build Lambda with `{"fetch": true}`, and gets
 the school's own responses back gzipped into one tar — about seventy kilobytes,
@@ -1853,12 +1854,23 @@ nobody is committing.
 
 ### Talking to EduPage
 
-`tests/test_client.py` replaces `urlopen` and `sleep` for the length of a test,
-so a backoff of eighty-five seconds costs nothing and no socket is opened. It
-covers the parts that only a bad night reaches: a rate limit waited out, a
-broken server given up on, a refusal not retried at all, a lapsed session that
-answers with a login page and HTTP 200, and a half-written cache file fetched
-again rather than kept for ever.
+`tests/test_client.py` replaces the generator's opener and `sleep` for the
+length of a test, so a backoff of eighty-five seconds costs nothing and no
+socket is opened. It covers the parts that only a bad night reaches: a rate
+limit waited out, a broken server given up on, a refusal not retried at all, a
+lapsed session that answers with a login page and HTTP 200, and a half-written
+cache file fetched again rather than kept for ever.
+
+A connection that cannot be made says which address failed and how. The
+school's host has an IPv4 and an IPv6 address, and Python tries both but
+reports only the second. A Lambda and a GitHub runner have no IPv6 route, so on
+its own an IPv4 timeout arrives as `Cannot assign requested address` or
+`Network is unreachable`, which reads as an IPv6 problem. The generator's
+opener connects with its own `_connect`, which tries the same addresses in the
+same order and, when all fail, names each one:
+
+    cannot reach tera.edupage.org:443: 148.251.77.16: timed out;
+    2a01:4f8:202:41d1::1: no IPv6 route here ([Errno 99] Cannot assign requested address)
 
 That last one found a fault too. A run stopped between writing the cache beside
 its place and moving it in left the part file behind, in a directory that is

@@ -21,10 +21,13 @@ import argparse
 import collections
 import colorsys
 import datetime
+import errno
 import html
+import http.client
 import json
 import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -50,10 +53,53 @@ def _transient(exc):
     return True          # timeout, reset, refused, no route: all worth a retry
 
 
+# Errors an IPv6 address gives where the machine has no IPv6 route at all.
+NO_IPV6_ROUTE = (errno.EADDRNOTAVAIL, errno.ENETUNREACH)
+
+
+def _connect(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    """socket.create_connection, except that a failure names every address.
+
+    The school's host has an IPv4 address and an IPv6 one, and both are tried
+    in turn. The stock error is only the last of them, and on a machine with no
+    IPv6 route — a Lambda, a GitHub runner — that is always the IPv6 address
+    failing at once. So an IPv4 address that timed out was reported as
+    "Cannot assign requested address" or "Network is unreachable", which reads
+    as an IPv6 problem and is not one.
+    """
+    host, port = address
+    failures = []
+    for family, _, _, _, sockaddr in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+        try:
+            return socket.create_connection(sockaddr[:2], timeout, source_address)
+        except OSError as exc:
+            why = str(exc) or type(exc).__name__
+            if family == socket.AF_INET6 and exc.errno in NO_IPV6_ROUTE:
+                why = f"no IPv6 route here ({why})"
+            failures.append(f"{sockaddr[0]}: {why}")
+    raise OSError(f"cannot reach {host}:{port}: " + "; ".join(failures))
+
+
+class _HTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._create_connection = _connect
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPSConnection, req, context=self._context)
+
+
+# Every request goes through this, so a failure to connect says which address
+# failed and how. Replaced wholesale by the tests, which open no sockets.
+_OPENER = urllib.request.build_opener(_HTTPSHandler())
+
+
 def open_url(req, timeout):
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            return urllib.request.urlopen(req, timeout=timeout)
+            return _OPENER.open(req, timeout=timeout)
         except (urllib.error.URLError, OSError) as exc:
             if attempt == ATTEMPTS or not _transient(exc):
                 raise

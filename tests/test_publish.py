@@ -442,6 +442,29 @@ class TheLambdaWrapper(unittest.TestCase):
         finally:
             module.subprocess.run = keep
 
+    def test_the_error_it_raises_says_what_went_wrong(self):
+        """A caller is handed the error and nothing else. "exited 1" on its
+        own sends somebody to the log for the one line that matters."""
+        module = self.load()
+        keep = module.subprocess.run
+        try:
+            module.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(
+                a[0], 1, "", "Traceback (most recent call last):\n"
+                             "  File \"publish.py\", line 1\n"
+                             "urllib.error.URLError: <urlopen error cannot reach "
+                             "tera.edupage.org:443: 148.251.77.16: timed out>\n")
+            with self.assertRaises(RuntimeError) as caught:
+                module.handler({"fetch": True}, None)
+            self.assertEqual(str(caught.exception),
+                             "publish.py exited 1: urllib.error.URLError: <urlopen error "
+                             "cannot reach tera.edupage.org:443: 148.251.77.16: timed out>")
+            module.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a[0], 1, "", "")
+            with self.assertRaises(RuntimeError) as caught:
+                module.handler({}, None)
+            self.assertEqual(str(caught.exception), "publish.py exited 1")
+        finally:
+            module.subprocess.run = keep
+
     def test_a_good_build_hands_back_what_it_said(self):
         module = self.load()
         keep = module.subprocess.run

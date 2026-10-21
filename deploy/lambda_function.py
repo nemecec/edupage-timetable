@@ -36,8 +36,14 @@ def handler(event, context):
     print(f"fetched {len(result.stdout.strip())} characters" if fetching
           else result.stdout.strip() or "(no output)")
     if result.returncode != 0:
-        print(result.stderr.strip(), file=sys.stderr)
-        raise RuntimeError(f"publish.py exited {result.returncode}")
+        said = result.stderr.strip()
+        print(said, file=sys.stderr)
+        # The traceback is for the log. Its last line, the error itself, goes
+        # into the raised error as well: that is all a caller is handed back,
+        # and the daily check reads the reply, not the log.
+        last = said.splitlines()[-1] if said else ""
+        raise RuntimeError(f"publish.py exited {result.returncode}"
+                           + (f": {last}" if last else ""))
     if fetching:
         return {"ok": True, "cache": result.stdout.strip()}
     return {"ok": True, "output": result.stdout.strip()}

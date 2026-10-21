@@ -61,8 +61,12 @@ jobs:
           # secret is still a string someone typed, and `${{ }}` pastes it
           # into the shell before the shell ever sees a quote.
           FUNCTION: ${{ secrets.AWS_BUILD_FUNCTION }}
+          # One attempt, and as long as the function may run, for the reasons
+          # given in watch.yml: a retry is throttled behind the first call, and
+          # the failure then reads "Rate Exceeded" instead of what went wrong.
+          AWS_MAX_ATTEMPTS: "1"
         run: |
-          aws lambda invoke --function-name "$FUNCTION" \
+          aws lambda invoke --function-name "$FUNCTION" --cli-read-timeout 900 \
             --cli-binary-format raw-in-base64-out --payload '{}' \
             --log-type Tail --query LogResult --output text out.json | base64 -d | tail -6
           echo "---"

@@ -93,10 +93,16 @@ jobs:
           # secret is still a string someone typed, and `${{ }}` pastes it
           # into the shell before the shell ever sees a quote.
           FUNCTION: ${{ secrets.AWS_BUILD_FUNCTION }}
+          # One attempt. The function has a single concurrency slot, so a retry
+          # sent while the first call is still running is throttled, and the
+          # failure then reads "Rate Exceeded" instead of what went wrong.
+          AWS_MAX_ATTEMPTS: "1"
         run: |
           # Into the runner's own scratch, not the checkout: the answers are
-          # the school's and they are not part of this repository.
-          aws lambda invoke --function-name "$FUNCTION" \
+          # the school's and they are not part of this repository. Waiting as
+          # long as the function may run: the CLI gives up after a minute, and
+          # a fetch that is retrying takes two and a half to say why it failed.
+          aws lambda invoke --function-name "$FUNCTION" --cli-read-timeout 900 \
             --cli-binary-format raw-in-base64-out --payload '{"fetch": true}' \
             "$RUNNER_TEMP/reply.json" > /dev/null
           # The CLI exits nought even when the function raised, so whether that

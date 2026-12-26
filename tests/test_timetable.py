@@ -828,6 +828,87 @@ class AnHourThatReplacesLessons(unittest.TestCase):
         self.assertEqual(tt.term_events(tt.year_for_school("ProTERA", "")), [])
 
 
+class ANewTerm(unittest.TestCase):
+    """A school puts out a new timetable each term, under a new number, and
+    leaves the last one listed beside it."""
+
+    FIRST = {"tt_num": "68", "datefrom": "2026-08-24",
+             "text": "ProTERA ja TERA gümnaasium 2026/2027 I pa (24. 08. - 18. 12. 2026)"}
+    SECOND = {"tt_num": "110", "datefrom": "2026-12-18",
+              "text": "ProTERA ja TERA gümnaasium 2026/27 II pa (18. 12. 2026 - 31. 05. 2027)"}
+    OTHER = {"tt_num": "104", "datefrom": "2026-08-24", "text": "SädeTERA 2026/27"}
+
+    def chosen(self, today, *listing):
+        return sorted(e["tt_num"] for e in tt.in_force(listing, today))
+
+    def test_the_newest_that_has_started_is_shown(self):
+        both = (self.SECOND, self.FIRST, self.OTHER)
+        for listing in (both, both[::-1]):
+            self.assertEqual(self.chosen("2026-12-17", *listing), ["104", "68"])
+            self.assertEqual(self.chosen("2026-12-18", *listing), ["104", "110"])
+
+    def test_before_the_year_opens_the_first_to_start_is_shown(self):
+        for listing in ((self.FIRST, self.SECOND), (self.SECOND, self.FIRST)):
+            self.assertEqual(self.chosen("2026-08-01", *listing), ["68"])
+
+    def test_of_two_that_start_together_the_later_number_wins(self):
+        again = dict(self.FIRST, tt_num="101")
+        for listing in ((again, self.FIRST), (self.FIRST, again)):
+            self.assertEqual(self.chosen("2026-09-01", *listing), ["101"])
+
+    def test_a_school_keeps_its_number(self):
+        """Settings, shared links and printed codes are filed under it."""
+        self.assertEqual(tt.school_id(self.SECOND), "68")
+        self.assertEqual(tt.school_id({"tt_num": "113", "text": "TäheTERA 26/27 jaanuarist"}), "103")
+        self.assertEqual(tt.school_id({"tt_num": "7", "text": "Somewhere else"}), "7")
+
+    def test_a_short_year_comes_off_the_name(self):
+        self.assertEqual(tt.short_label("TäheTERA 26/27 jaanuarist (15. 12. 2026 - 01. 06. 2027)"),
+                         "TäheTERA")
+
+    def test_the_calendar_covers_the_term_the_timetable_is_for(self):
+        def window(label, begins):
+            year = tt.year_for_school(label, "", begins)
+            return year["start"], year["end"]
+        self.assertEqual(window("ProTERA", "2026-08-24"), ("2026-08-26", "2026-12-18"))
+        self.assertEqual(window("ProTERA", "2026-12-18"), ("2027-01-05", "2027-05-31"))
+        self.assertEqual(window("TäheTERA", "2026-12-15"), ("2027-01-05", "2027-06-01"))
+        off = tt.term_days(tt.year_for_school("TäheTERA", "", "2026-12-15"))[2]
+        self.assertIn("2027-01-05", off, "the study day at home")
+        self.assertIn("2027-04-12", off, "the spring break")
+
+    def test_a_split_school_gets_the_dates_of_its_term(self):
+        parts = tt.split_schools([{
+            "n": "68", "l": "ProTERA ja TERA gümnaasium", "t": self.SECOND["text"],
+            "from": "2026-12-18", "c": [{"n": "7"}, {"n": "G1B"}]}])
+        self.assertEqual([p["cal"]["a"] for p in parts], ["2027-01-05", "2027-01-05"])
+
+    def slots(self, begins, name, day):
+        cfg = tt.plan_for_term(tt.BELLS["TäheTERA"], begins)
+        return {s["period"]: (s["start"], s["end"]) for s in tt.band_slots(cfg, name, day)}
+
+    def test_tahetera_s_language_split_moves_to_tuesday(self):
+        self.assertNotIn(5, self.slots("2026-08-01", "5.a", 1))
+        self.assertIn(5, self.slots("2026-08-01", "5.a", 3))
+        for name in ("5.a", "5.l", "5.t"):
+            monday, tuesday, thursday = (self.slots("2026-12-15", name, d) for d in (0, 1, 3))
+            self.assertEqual({p: tuesday[p] for p in (4, 5, 6, 7)},
+                             {p: monday[p] for p in (4, 5, 6, 7)})
+            self.assertNotIn(5, thursday)
+            self.assertEqual(thursday[6], self.slots("2026-12-15", name, 2)[6])
+
+    def test_a_day_the_second_term_does_not_name_is_as_it_was(self):
+        self.assertEqual(self.slots("2026-12-15", "4.e", 0), self.slots("2026-08-01", "4.e", 0))
+        self.assertEqual(self.slots("2026-12-15", "5.a", 2), self.slots("2026-08-01", "5.a", 2))
+
+    def test_the_second_term_s_plans_do_not_overlap_themselves(self):
+        for band in tt.BELLS["TäheTERA"]["secondTerm"]["bands"]:
+            for blocks in band["days"].values():
+                for (p, span, _, end), (q, _, start, _) in zip(blocks, blocks[1:]):
+                    self.assertLessEqual(p + span, q, band["classes"])
+                    self.assertLessEqual(tt._minutes(end), tt._minutes(start), band["classes"])
+
+
 class MergingABlock(unittest.TestCase):
     """A published block holding two subjects in sequence is one box."""
 

@@ -599,7 +599,21 @@ SCHOOL_YEAR = {
         ("2027-06-23", "2027-06-23", "Võidupüha"),
         ("2027-06-24", "2027-06-24", "Jaanipäev"),
     ],
+    # The same two dates for a timetable that starts in the second term. It
+    # opens on the first day after the winter break and stops before the summer
+    # one.
+    "secondTerm": {"start": "2027-01-05", "end": "2027-06-01"},
 }
+
+# A timetable that starts on this day or later is a second-term one. The school
+# puts them out before the winter break, from the middle of December.
+SECOND_TERM_FROM = "2026-12-01"
+
+
+def second_term(begins):
+    """Whether a timetable with this first day belongs to the second term."""
+    return bool(begins) and begins >= SECOND_TERM_FROM
+
 
 # What one school does that the others do not. Keyed the way BELLS is.
 #
@@ -635,6 +649,8 @@ SCHOOL_DATES = {
     # two days has not been confirmed.
     "ProTERA": {
         "start": "2026-08-26",
+        # EduPage's own title: "18. 12. 2026 - 31. 05. 2027".
+        "secondTerm": {"end": "2027-05-31"},
         "off": [
             # "Sellel päeval õppetunde ei toimu" — the TERA20 aktus.
             ("2026-08-31", "2026-08-31", "TERA20 aktus"),
@@ -1029,6 +1045,80 @@ BELLS = {
     # first half of 2026/27, one sheet for years 1-3 and one for years 4-6.
     "TäheTERA": {
         "name": "Tunniplaan",
+        # The second term, where a day is not the shape it was. Worked out, not
+        # published: the sheets below are for the first half of the year and
+        # nobody has sent the next ones. The times are the ones those sheets
+        # give the same shape of day. A lesson of its own runs 45 minutes at
+        # the hour it has elsewhere, and one that fills both periods is one
+        # block. Replace these when the school's own sheets turn up.
+        #
+        # The fifth years' language split moved from Thursday to Tuesday, so
+        # Tuesday takes the hours Thursday had and Thursday goes back to the
+        # hours of a day without it.
+        "secondTerm": {
+            "regroup": [
+                {
+                    "classes": ["5.a"],
+                    "subject": "Hispaania keel",
+                    "replaces": ["HK", "HK1"],
+                    "byPeriod": {(0, 5): "HK1", (0, 6): "HK2",
+                                 (1, 5): "HK2", (1, 6): "HK1"},
+                },
+            ],
+            "bands": [
+                {"classes": ["1.i"], "days": {
+                    (1,): [(1, 1, "9:00", "9:45"), (2, 1, "9:55", "10:40"),
+                           (3, 2, "10:45", "12:05"), (6, 1, "12:40", "13:25"),
+                           (7, 1, "13:30", "14:15")]}},
+                {"classes": ["1.i", "1.k"], "days": {
+                    (3,): [(1, 2, "9:00", "10:20"), (3, 1, "10:45", "11:30"),
+                           (4, 1, "11:35", "12:20"), (6, 1, "12:40", "13:25")]}},
+                {"classes": ["1.k"], "days": {
+                    (2,): [(1, 1, "9:00", "9:45"), (2, 1, "9:55", "10:40"),
+                           (3, 1, "10:45", "11:30"), (4, 1, "11:35", "12:20"),
+                           (6, 1, "12:40", "13:25"), (7, 1, "13:30", "14:15")]}},
+                {"classes": ["2.l"], "days": {
+                    (1,): [(1, 1, "9:00", "9:45"), (2, 1, "9:55", "10:40"),
+                           (3, 2, "10:50", "12:10"), (6, 1, "12:40", "13:25"),
+                           (7, 1, "13:30", "14:15")]}},
+                {"classes": ["2.t"], "days": {
+                    (1, 3): [(1, 1, "9:00", "9:45"), (2, 1, "9:55", "10:40"),
+                             (3, 1, "10:45", "11:30"), (4, 1, "11:35", "12:20"),
+                             (6, 1, "12:40", "13:25"), (7, 1, "13:30", "14:15")]}},
+                {"classes": ["3.a"], "days": {
+                    (3,): [(1, 1, "9:00", "9:45"), (2, 1, "9:55", "10:40"),
+                           (3, 1, "10:45", "11:30"), (4, 1, "11:35", "12:20"),
+                           (6, 1, "12:40", "13:25"), (7, 1, "13:30", "14:15")]}},
+                {"classes": ["4.a"], "days": {
+                    (0,): [(1, 1, "9:00", "9:45"), (2, 1, "9:50", "10:35"),
+                           (3, 1, "10:45", "11:30"), (4, 1, "11:35", "12:20"),
+                           (6, 1, "12:30", "13:15"), (7, 1, "13:45", "14:30")]}},
+                {"classes": ["5.a", "5.t"], "days": {
+                    (1,): [(1, 2, "9:00", "10:20"), (3, 1, "10:45", "11:30"),
+                           (4, 1, "11:35", "12:05"), (5, 1, "12:10", "12:55"),
+                           (6, 1, "12:55", "13:40"), (7, 1, "13:45", "14:30")]}},
+                {"classes": ["5.l"], "days": {
+                    (1,): [(1, 1, "9:00", "9:45"), (2, 1, "9:50", "10:35"),
+                           (3, 1, "10:45", "11:30"), (4, 1, "11:35", "12:05"),
+                           (5, 1, "12:10", "12:55"), (6, 1, "12:55", "13:40"),
+                           (7, 1, "13:45", "14:30")]}},
+                {"classes": ["5.a", "5.l", "5.t"], "days": {
+                    (3,): [(1, 1, "9:00", "9:45"), (2, 1, "9:50", "10:35"),
+                           (3, 2, "10:45", "12:05"), (6, 1, "12:30", "13:15"),
+                           (7, 1, "13:45", "14:30"), (8, 1, "14:35", "15:20")]}},
+                {"classes": ["5.t"], "days": {
+                    (4,): [(1, 2, "9:00", "10:20"), (3, 1, "10:45", "11:30"),
+                           (4, 1, "11:35", "12:20"), (6, 1, "12:30", "13:15"),
+                           (7, 1, "13:45", "14:30")]}},
+                {"classes": ["6.k", "6.v"], "days": {
+                    (3,): [(1, 2, "9:00", "10:20"), (3, 1, "10:45", "11:30"),
+                           (4, 1, "11:35", "12:20"), (6, 1, "12:30", "13:15"),
+                           (7, 1, "13:45", "14:30"), (8, 1, "14:35", "15:20")]}},
+                {"classes": ["6.v"], "days": {
+                    (1,): [(1, 2, "9:00", "10:20"), (3, 2, "10:45", "12:05"),
+                           (6, 1, "12:30", "13:15"), (7, 2, "13:45", "15:05")]}},
+            ],
+        },
         "blockGaps": [
             # Amps opens when the morning's lessons stop: 10.20 after a double
             # first block, 10.35 after two singles, and 9.45 where the day opens
@@ -1431,6 +1521,18 @@ def for_class(cfg, class_name):
         if (class_name or "").strip().startswith(variant["classPrefix"]):
             return variant
     return cfg
+
+
+def plan_for_term(cfg, begins):
+    """A school's day plan as it stands in the term this timetable is for.
+
+    `secondTerm` holds only what differs. Its bands go in front, where they are
+    found first, and a day they do not name falls through to the ones behind.
+    """
+    later = (cfg or {}).get("secondTerm")
+    if not later or not second_term(begins):
+        return cfg
+    return dict(cfg, **dict(later, bands=later["bands"] + cfg["bands"]))
 
 
 def bell_config(label, text):
@@ -2020,14 +2122,50 @@ def index(rows):
     return {r["id"]: r for r in rows}
 
 
+# What a school is called in everything a reader keeps: their settings, a link
+# they shared, a QR code on a printed sheet. These are the numbers of the first
+# timetables this page showed. A school puts out a new timetable, with a new
+# number, every term, and none of that may lose a reader what they set up.
+SCHOOL_IDS = {"ProTERA": "68", "SädeTERA": "104", "LõunaTERA": "105", "TäheTERA": "103"}
+
+
+def school_id(entry):
+    """The number a school goes by, whichever timetable it is on."""
+    for name, number in SCHOOL_IDS.items():
+        if name.casefold() in entry["text"].casefold():
+            return number
+    return entry["tt_num"]
+
+
+def in_force(listing, today):
+    """One timetable per school: the newest that has started.
+
+    A school puts the next term's out while the last one is still listed, and
+    leaves both up. Where none has started yet, the first to start is shown.
+    """
+    chosen = {}
+    for entry in listing:
+        begins = entry.get("datefrom") or ""
+        started = begins <= today
+        # Any started one beats any that has not. Among the started the latest
+        # wins, and among the rest the earliest.
+        days = int(begins.replace("-", "") or 0)
+        rank = (started, days if started else -days, int(entry["tt_num"]))
+        here = school_id(entry)
+        if here not in chosen or rank > chosen[here][0]:
+            chosen[here] = (rank, entry)
+    return [entry for _, entry in chosen.values()]
+
+
 def short_label(text):
     """Turn a timetable's full title into something fit for a dropdown.
 
     "SädeTERA 2026/27 (24. 08. - 18. 12. 2026)" -> "SädeTERA"
     "ProTERA ja TERA gümnaasium 2026/2027 I pa (...)" -> "ProTERA ja TERA gümnaasium"
+    "TäheTERA 26/27 jaanuarist (...)" -> "TäheTERA"
     """
     label = re.sub(r"\s*\([^)]*\)\s*$", "", text or "").strip()
-    label = re.sub(r"\s*\d{4}\s*/\s*\d{2,4}.*$", "", label).strip()
+    label = re.sub(r"\s*(\d{4}|\b\d{2})\s*/\s*\d{2,4}.*$", "", label).strip()
     label = re.sub(r"\s*\d{4}\s*$", "", label).strip()
     return label or (text or "").strip() or "?"
 
@@ -2636,8 +2774,8 @@ def _year_first(grade, name):
     return "%d. %s" % (grade, name)
 
 
-def collect(client, year, only, verbose):
-    """Every visible timetable, with every class in it, extracted."""
+def collect(client, year, only, verbose, today=None):
+    """Every school's timetable in force, with every class in it, extracted."""
     listing = client.timetables(year)
     visible = [t for t in listing["timetables"] if not t["hidden"]]
     if only:
@@ -2646,6 +2784,7 @@ def collect(client, year, only, verbose):
                    if any(n in t["text"].casefold() for n in needles)]
         if not visible:
             raise SystemExit(f"No visible timetable matches {only!r}. Try --list.")
+    visible = in_force(visible, today or datetime.date.today().isoformat())
     visible.sort(key=lambda t: (t.get("datefrom") or "", t["tt_num"]), reverse=True)
 
     schools = []
@@ -2654,7 +2793,7 @@ def collect(client, year, only, verbose):
             result = client.timetable(entry["tt_num"])
             meta = timetable_meta(result)
             label = short_label(entry["text"])
-            cfg = bell_config(label, entry["text"])
+            cfg = plan_for_term(bell_config(label, entry["text"]), entry.get("datefrom"))
             n_periods = len(meta["periods"])
             # A school with no hand-written day plan can still publish its own
             # period times in EduPage. Those are as good as a bell schedule and
@@ -2696,7 +2835,9 @@ def collect(client, year, only, verbose):
                           f"{len(lost)} lesson(s) the day plan has no time for "
                           f"({where}) — they will not be drawn", file=sys.stderr)
         schools.append({
-            "ttNum": entry["tt_num"],
+            "ttNum": school_id(entry),
+            "source": entry["tt_num"],
+            "begins": entry.get("datefrom") or "",
             "label": label,
             "text": entry["text"],
             "validity": meta["validity"],
@@ -2862,19 +3003,26 @@ HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 SUBJECT_PREFIXES = ("Gümn ",)
 
 
-def year_for_school(label, text):
+def year_for_school(label, text, begins=""):
     """The year one school keeps: the shared one, with its own dates over it.
+
+    `begins` is the first day of the timetable being shown. A second-term one
+    covers other weeks, so its dates go over both.
 
     Matched the way bell_config matches, so "ProTERA ja TERA gümnaasium" finds
     ProTERA. A school that has told us nothing keeps the shared dates.
     """
     year = dict(SCHOOL_YEAR)
+    later = dict(SCHOOL_YEAR["secondTerm"])
     for key, mine in SCHOOL_DATES.items():
         if key.casefold() in (label or "").casefold() or \
            key.casefold() in (text or "").casefold():
             year = dict(year, **mine)
             year["off"] = list(SCHOOL_YEAR["off"]) + list(mine.get("off", ()))
+            later.update(mine.get("secondTerm", {}))
             break
+    if second_term(begins):
+        year.update(later)
     return year
 
 
@@ -2911,14 +3059,15 @@ def split_schools(payload):
             # says "ProTERA ja TERA gümnaasium" and would match both halves, so
             # only the label the part chose gets a say.
             piece.pop("cal", None)
-            piece.update(_calendar_of({"label": part["label"], "text": ""}))
+            piece.update(_calendar_of({"label": part["label"], "text": "",
+                                       "begins": school.get("from", "")}))
             out.append(piece)
     return out
 
 
 def _calendar_of(school):
     """The `cal` block for one school, or nothing where it has no dates."""
-    year = year_for_school(school["label"], school["text"])
+    year = year_for_school(school["label"], school["text"], school.get("begins", ""))
     window = term_days(year)
     if not window:
         return {}
@@ -3119,6 +3268,11 @@ def compact(schools):
         out.append({
             "sj": subject_meta.get(school["ttNum"], {}),
             "n": school["ttNum"],
+            # The number EduPage has it under, and the day it starts. The first
+            # is for the source link and for naming calendar events: next
+            # term's lessons are other events than this term's.
+            "src": school["source"],
+            "from": school["begins"],
             "l": school["label"],
             # What the calendar export covers: first day, last day, and the
             # school days taken out between them. Per school, because they do

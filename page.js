@@ -793,7 +793,7 @@ const save = () => {
 /* Provenance, and the fact that this is nobody's official page. Printed as well
    as shown. A sheet handed to somebody else must say where it came from. */
 function sourceUrl(school) {
-  return "https://" + DATA.edupage + ".edupage.org/timetable/view.php?num=" + school.n;
+  return "https://" + DATA.edupage + ".edupage.org/timetable/view.php?num=" + (school.src || school.n);
 }
 
 /* Where this came from and when, next to what it is: all of it belongs in the
@@ -2652,12 +2652,17 @@ function icsUid(school, cls, entry) {
          "@little.tools";
 }
 
-/* The timetable a class came out of, which is what names an event here — not
-   the entry in the picker. The two differ only once a timetable is offered as
-   two schools, and then naming events after the picker would rename every one
+/* The timetable a class came out of, by EduPage's own number, which is what
+   names an event here — not the entry in the picker, and not the number the
+   school goes by on this page. A new term is a new timetable, and aSc hands its
+   ids out afresh: named after the school, next term's file would move last
+   term's lessons instead of adding its own.
+
+   The picker's entry and the school's number differ once a timetable is offered
+   as two schools, and then naming events after the picker would rename every one
    of them on a change the reader never asked for, and draw the week twice on
-   their next import. Settings are keyed the same way, for the same reason. */
-const icsTimetable = (school) => icsSafe(school.tt || school.n);
+   their next import. */
+const icsTimetable = (school) => icsSafe(school.src || school.tt || school.n);
 
 /* A number that goes up when the timetable is rebuilt, so a calendar takes the
    second file as a correction of the first rather than as old news. */

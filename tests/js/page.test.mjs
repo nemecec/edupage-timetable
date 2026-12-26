@@ -3022,3 +3022,14 @@ test("the breaks come last, under a heading of their own", () => {
     assert.ok(subjectOf(row), "a row with no subject before the heading");
   }
 });
+
+test("a new term's timetable is linked and named by its own number", () => {
+  /* The school goes by one number all year, so nobody's settings move. EduPage
+     has each term under a number of its own, and aSc hands its ids out afresh:
+     named after the school, next term's calendar file would move last term's
+     lessons instead of adding its own. */
+  const school = { n: "68", tt: "68", src: "110" };
+  assert.match(json(`sourceUrl(${JSON.stringify(school)})`), /num=110$/);
+  assert.match(json(`icsUid(${JSON.stringify(school)}, { n: "7" }, { i: "*5", d: 0 })`), /-110-7@/);
+  assert.match(json(`sourceUrl({ n: "68" })`), /num=68$/);
+});

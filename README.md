@@ -30,6 +30,20 @@ periods and group divisions. The page adapts to the timetable you select.
 
 `--list` names them all with their internal `tt_num`.
 
+**A school has a new timetable every term, and the page shows one.** EduPage
+lists the next term's beside the last one's, each under a number of its own. The
+page takes the newest that has started, and before a year opens the first that
+will. The school keeps one number throughout, in `SCHOOL_IDS`, because settings,
+shared links and printed QR codes are filed under it. EduPage's number for the
+term travels as `src`, for the source link and for naming calendar events: aSc
+hands its ids out afresh, and next term's lessons must not overwrite this
+term's in somebody's calendar.
+
+A timetable that starts on `SECOND_TERM_FROM` or later gets the second term's
+calendar dates, and the `secondTerm` part of its school's day plan where there
+is one. TäheTERA's is worked out from its first-term sheets rather than
+published by the school.
+
 **One timetable can be offered as two schools.** ProTERA and TERA gümnaasium
 share a file and nothing else: the gümnaasium keeps a different day, starts its
 year on a different date, and a reader of one has no use for the other's

@@ -11,6 +11,7 @@ it.
 """
 
 import base64
+import contextlib
 import datetime
 import io
 import json
@@ -65,6 +66,10 @@ CLOUDFRONT_REGION = "us-east-1"   # a global service, but the CLI wants a region
 
 HTML = "text/html; charset=utf-8"
 CACHE = "public, max-age=300"
+# Left beside the page by every run that got to the end, whether or not there
+# was anything to publish. The page itself cannot say so: a week that did not
+# change is not uploaded again, so its date stands still.
+NOTE = "checked.json"
 
 
 # S3 and CloudFront are reached through boto3 where it exists — inside a Lambda
@@ -88,13 +93,13 @@ class ThroughCli:
                 return None            # nothing published yet, which is fine
             raise SystemExit(f"cannot read what is live at {key}: {why.strip()}")
 
-    def put(self, key, body):
+    def put(self, key, body, kind=HTML, cache=CACHE):
         with tempfile.TemporaryDirectory() as tmp:
             local = pathlib.Path(tmp, "upload")
             local.write_bytes(body)
             subprocess.run(["aws", "--region", REGION, "s3", "cp", str(local),
-                            f"s3://{BUCKET}/{key}", "--content-type", HTML,
-                            "--cache-control", CACHE], check=True, capture_output=True)
+                            f"s3://{BUCKET}/{key}", "--content-type", kind,
+                            "--cache-control", cache], check=True, capture_output=True)
 
     def invalidate(self, paths):
         subprocess.run(["aws", "--region", CLOUDFRONT_REGION, "cloudfront",
@@ -121,9 +126,9 @@ class ThroughBoto:
                 return None
             raise
 
-    def put(self, key, body):
+    def put(self, key, body, kind=HTML, cache=CACHE):
         self.s3.put_object(Bucket=BUCKET, Key=key, Body=body,
-                           ContentType=HTML, CacheControl=CACHE)
+                           ContentType=kind, CacheControl=cache)
 
     def invalidate(self, paths):
         # The reference must differ every time. Reuse it and CloudFront hands
@@ -216,17 +221,35 @@ def upload(text, key):
     store.put(key, text if isinstance(text, bytes) else text.encode("utf-8"))
 
 
+def leave_note(warnings):
+    """Say that a run finished, when, and what it warned of. The daily check
+    reads this, since nobody reads the log of the machine that ran."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    store.put(f"{PREFIX}/{NOTE}" if PREFIX else NOTE,
+              json.dumps({"checked": now.isoformat(timespec="seconds"),
+                          "warnings": warnings}, ensure_ascii=False).encode("utf-8"),
+              "application/json", "no-cache")
+
+
 def main(argv=None):
     if (sys.argv[1:] if argv is None else argv) == ["--fetch"]:
         print(fetched())
         return 0
 
-    body, schools, slots = build()
+    heard = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(heard):
+            body, schools, slots = build()
+    finally:
+        sys.stderr.write(heard.getvalue())
+    warnings = [line for line in heard.getvalue().splitlines()
+                if line.startswith("warning:")]
     key = f"{PREFIX}/index.html" if PREFIX else "index.html"
 
     current = published(key)
     if current is not None and same(current, body):
         print(f"{key}: unchanged, nothing published")
+        leave_note(warnings)
         return 0
 
     # A timetable that errors upstream is skipped with a warning rather than
@@ -246,6 +269,7 @@ def main(argv=None):
     # be written by one of them.
     store.invalidate([f"/{PREFIX}/*" if PREFIX else "/*"])
     print(f"published {key}: {schools} schools, {slots} lesson slots, {len(body)} bytes")
+    leave_note(warnings)
     return 0
 
 

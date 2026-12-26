@@ -1,11 +1,13 @@
 # Deploying the timetable
 
-The page at `https://little.tools/timetable/`. AWS rebuilds it every night from
+The page at `https://little.tools/timetable/`. A Mac rebuilds it twice a day from
 the school's public data.
 
-    EventBridge (nightly)  →  Lambda: tt.py  →  S3 (private)  →  CloudFront  →  readers
-                                  ↑
-                       GitHub Actions, when asked
+    launchd on a Mac  →  tt.py  →  S3 (private)  →  CloudFront  →  readers
+
+The Mac does it because EduPage refuses AWS addresses, for weeks at a time. The
+build Lambda that did it before is still here, with its timer off, behind the
+publish workflow.
 
 **The site is a stack of its own**, at
 [nemecec/little-tools](https://github.com/nemecec/little-tools): the domain, the
@@ -19,30 +21,36 @@ cache, so a failed build leaves yesterday's page in service rather than an
 error. The generator is deterministic, so a day with no timetable change gives
 byte-identical output and the run publishes nothing at all.
 
-The schedule lives in AWS rather than in the repository. GitHub switches a
-scheduled workflow off after sixty days without repository activity, and a page
-that needs rebuilding but never editing reaches that and stops without a word.
-The workflow stays as a button. It holds no key: it exchanges a short-lived OIDC
-token for a role that can do exactly one thing, ask the build function to run.
+The Mac's key does not expire, because the job runs with nobody there to log in.
+It belongs to a user that can replace `index.html` and `checked.json` under this
+tool's prefix and tell CloudFront about it, and can do nothing else. It lives in
+the Mac's Keychain.
 
 ## What is here
 
 | file | |
 | --- | --- |
 | `tool.conf` | the prefix, the domain and the region — read by everything else |
-| `tool.yaml` | the build Lambda, its schedule, its alarms, the publish role |
-| `publish.py` | build and publish — run by the Lambda, and by hand |
-| `lambda_function.py` | the entry point for the nightly run |
+| `tool.yaml` | the Mac's user, the build Lambda, its alarms, the publish role |
+| `publish.py` | build and publish — run by the Mac, the Lambda, and by hand |
+| `lambda_function.py` | the entry point for the publish workflow |
+| `local.sh` | one update from the Mac, run by launchd |
 | `deploy.sh` | the commands below |
 
 ## Bringing it up
 
     export AWS_PROFILE=little-tools
 
-    ./deploy.sh stack      the Lambda, the schedule, the alarms, the role
+    ./deploy.sh stack      the Mac's user, the Lambda, the alarms, the role
     ./deploy.sh code       push the generator into the Lambda
     ./deploy.sh secrets    hand the stack's outputs to the repository
     ./deploy.sh publish    build and publish now, without waiting
+    ./deploy.sh mac        have this Mac publish twice a day
+
+`mac` keeps a clone of `main` of its own, under `~/Library/Application Support`,
+and brings it up to date before every run. So a change reaches the site by being
+pushed, and work in progress in a checkout never does. Run it again to replace
+the key.
 
 `stack` runs `code` after itself, because a Lambda with no code in it is not
 worth having. `secrets` sets `AWS_PUBLISH_ROLE` and `AWS_BUILD_FUNCTION`; the
@@ -54,23 +62,20 @@ Two environment variables on the build function decide where the page opens and
 which language it starts in. `./deploy.sh code` sets them from `INITIAL_SCHOOL`,
 `INITIAL_CLASS` and `SITE_LANGUAGE`, whose defaults are ProTERA, 8 and et.
 
-A change to the generator republishes nothing on its own. Push it and run it:
-
-    ./deploy.sh code && ./deploy.sh publish
+A change to the generator reaches the site on the Mac's next run after it is
+pushed. To have it at once, `launchctl kickstart gui/$(id -u)/little-tools.timetable`.
 
 ## When it publishes
 
-Publishing happens on the nightly EventBridge schedule, and when you press *Run
-workflow*. It never happens on a push. The school's server limits how often one
-address can ask for everything. It starts to time out a caller that has just
-done so several times over. A day of ordinary commits can spend that limit
-before the nightly run gets its turn. For the same reason, the determinism check
-in `check.yml` fetches only when you run it by hand.
+At 6.30 and 13.30, by the Mac's clock. A Mac that was asleep runs it on waking,
+and one that was off waits for the next hour. It never happens on a push. The
+school's server limits how often one address can ask for everything, and starts
+to time out a caller that has just done so several times over. For the same
+reason, the determinism check in `check.yml` fetches only when you run it by hand.
 
-The schedule is `cron(20 3 * * ? *)`, which is 03:20 UTC. A fetch that stalls is
-retried three times, after 5, 20 and 60 seconds. That is enough to ride out the
-throttling seen in practice. If it still fails, nothing is published and
-yesterday's page stays in service.
+A fetch that stalls is retried three times, after 5, 20 and 60 seconds. If it
+still fails, nothing is published and the last page stays in service. When no
+run has finished for four days, the daily check fails and GitHub writes to you.
 
 ## Before it is public
 
@@ -90,7 +95,7 @@ school before you publish. It takes five minutes.
 
 ## When it goes wrong
 
-**The nightly run publishes nothing.** Two reasons are normal. Either the
+**A run publishes nothing.** The log is `log.txt` beside the Mac's clone. Two reasons are normal. Either the
 timetable did not change, and the page is byte-identical because the generator
 is deterministic. Or a school failed to fetch, and the run refused to replace a
 full page with a smaller one. The second reason is a hard error, and the log

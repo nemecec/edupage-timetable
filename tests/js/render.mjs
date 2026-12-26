@@ -22,17 +22,20 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 /* The generator is in the loop on purpose. A bell schedule, a day plan or a
    subject prefix is as able to move a box as the renderer is, and a record of
    the renderer alone would miss all three. */
+function dataOf(html) {
+  const found = /<script id="data" type="application\/json">([\s\S]*?)<\/script>/
+                  .exec(html);
+  if (!found) throw new Error("the page carries no data");
+  return JSON.parse(found[1]);
+}
+
 function built(args) {
   const dir = mkdtempSync(join(tmpdir(), "render-"));
   try {
     const out = join(dir, "page.html");
     execFileSync("python3", [join(root, "tt.py"), ...args, "-o", out],
                  { cwd: root, stdio: ["ignore", "ignore", "pipe"] });
-    const html = readFileSync(out, "utf8");
-    const found = /<script id="data" type="application\/json">([\s\S]*?)<\/script>/
-                    .exec(html);
-    if (!found) throw new Error("the built page carries no data");
-    return JSON.parse(found[1]);
+    return dataOf(readFileSync(out, "utf8"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -54,6 +57,12 @@ export function buildPage() {
    Given nothing, it fetches, into a directory of its own that is thrown away
    after. A check that can read a cache somebody else filled is a check that
    can pass on yesterday's answer. */
+/* The data a page already built carries, which is how the daily check reads the
+   one that is live. */
+export function readPage(file) {
+  return dataOf(readFileSync(file, "utf8"));
+}
+
 export function buildLivePage(cache) {
   if (cache) return built(["--cache", cache]);
   const mine = mkdtempSync(join(tmpdir(), "live-"));

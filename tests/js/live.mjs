@@ -3,11 +3,13 @@
  *     node tests/js/live.mjs            compare against the last accepted week
  *     node tests/js/live.mjs --accept   take today's week as the reference
  *     node tests/js/live.mjs --cache D  build from answers already in D
+ *     node tests/js/live.mjs --page P --note N
+ *                                       read a page already published, and the
+ *                                       note its publisher left beside it
  *
- * With no --cache it fetches from the school, which is what works by hand. The
- * daily check passes one, because the school's server does not answer a GitHub
- * runner: the answers are fetched for it by the build Lambda, which is on the
- * network the school does answer.
+ * With neither it fetches from the school, which is what works by hand. The
+ * daily check reads the live page, because the school's server does not answer
+ * a GitHub runner. So it sees a change once the page has it.
  *
  * Nothing in this repository changes when the school edits its timetable, so
  * every other test here can be green while the page is wrong. This is the one
@@ -28,8 +30,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildLivePage, capture } from "./render.mjs";
-import { verdict } from "./sane.mjs";
+import { buildLivePage, capture, readPage } from "./render.mjs";
+import { neglect, verdict } from "./sane.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REFERENCE = join(root, ".live", "week.json");
@@ -51,13 +53,14 @@ function report(title, lines, say = console.error, limit = 20) {
 }
 
 const accept = process.argv.includes("--accept");
-const cache = process.argv[process.argv.indexOf("--cache") + 1];
+const after = (flag) => process.argv.includes(flag)
+  ? process.argv[process.argv.indexOf(flag) + 1] : null;
 /* The page stamps itself only when the publisher asks it to, and this build is
    not that one, so the day is taken here. It is what the next run reports back
    as the day the week it holds was read. */
 const today = new Date().toISOString().slice(0, 10);
 
-const data = buildLivePage(process.argv.includes("--cache") ? cache : null);
+const data = after("--page") ? readPage(after("--page")) : buildLivePage(after("--cache"));
 const shot = capture(data);
 const renders = Object.values(shot).reduce((n, r) => n + Object.keys(r.classes).length, 0);
 console.log(`${today}: ${data.schools.length} timetables, ${renders} renders`);
@@ -66,6 +69,16 @@ function keep() {
   mkdirSync(dirname(REFERENCE), { recursive: true });
   writeFileSync(REFERENCE, JSON.stringify(
     { read: today, code: codeVersion(), shot }, null, 1) + "\n");
+}
+
+/* Asked first, and of an accepted week too: a page nobody is updating is not
+   made right by agreeing with it. */
+if (after("--note")) {
+  const wrong = neglect(JSON.parse(readFileSync(after("--note"), "utf8")), Date.now());
+  if (wrong.length) {
+    report("the page is not being kept up", wrong);
+    process.exit(1);
+  }
 }
 
 const last = !accept && existsSync(REFERENCE)

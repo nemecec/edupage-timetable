@@ -174,3 +174,19 @@ export function verdict(shot, last, code) {
   const { moved, reworded } = differences(last.shot, shot);
   return { pass: !moved.length, wrong, moved, reworded, ours: last.code !== code };
 }
+
+/* What the note beside the live page says is wrong with how it is kept.
+ *
+ * A Mac updates the page, and a Mac can be shut in a drawer. Four days covers a
+ * long weekend, and is well short of anybody noticing a stale week themselves.
+ * A warning in the note is the build saying a lesson has no time in the
+ * school's day plan and is not drawn. */
+export function neglect(note, now, days = 4) {
+  const age = (now - Date.parse(note && note.checked)) / 86400000;
+  if (!Number.isFinite(age)) return ["the note does not say when the page was last updated"];
+  const found = [];
+  if (age > days) {
+    found.push(`the page was last updated ${Math.floor(age)} days ago, on ${note.checked.slice(0, 10)}`);
+  }
+  return found.concat(note.warnings || []);
+}

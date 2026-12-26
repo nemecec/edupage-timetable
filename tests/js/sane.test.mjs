@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { goldenDir } from "./render.mjs";
-import { differences, firstDifferences, problems, verdict } from "./sane.mjs";
+import { differences, firstDifferences, neglect, problems, verdict } from "./sane.mjs";
 
 /* Read afresh every time, so no test can damage the next one's copy. */
 function known() {
@@ -346,4 +346,14 @@ test("the diff shows the line that changed and not the whole class", () => {
   const was = ["a", "b", "c"], now = ["a", "B", "c"];
   assert.equal(firstDifferences(was, now), "  was: b\n  now: B");
   assert.match(firstDifferences(["a"], ["a", "b"]), /was: \(nothing\)\n {2}now: b/);
+});
+
+test("a page nobody has updated for four days is neglected", () => {
+  const now = Date.parse("2026-12-10T12:00:00+00:00");
+  const note = (checked, warnings = []) => ({ checked, warnings });
+  assert.deepEqual(neglect(note("2026-12-06T13:00:00+00:00"), now), []);
+  assert.match(neglect(note("2026-12-06T11:00:00+00:00"), now)[0], /4 days ago, on 2026-12-06/);
+  assert.equal(neglect({}, now).length, 1);
+  assert.equal(neglect(null, now).length, 1);
+  assert.deepEqual(neglect(note("2026-12-10T06:30:00+00:00", ["warning: x"]), now), ["warning: x"]);
 });

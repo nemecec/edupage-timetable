@@ -12,6 +12,7 @@ so what would have gone over the wire is read off the calls they make.
 
 import importlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -27,13 +28,17 @@ class FakeStore:
 
     def __init__(self, start=None):
         self.objects = dict(start or {})
+        self.notes = []
         self.invalidations = []
 
     def get(self, key):
         return self.objects.get(key)
 
-    def put(self, key, body):
-        self.objects[key] = body
+    def put(self, key, body, kind=None, cache=None):
+        if key.endswith("checked.json"):
+            self.notes.append((key, json.loads(body), kind, cache))
+        else:
+            self.objects[key] = body
 
     def invalidate(self, paths):
         self.invalidations.append(list(paths))
@@ -99,6 +104,39 @@ class Deciding(unittest.TestCase):
             sys.stdout = keep
             for name in environment:
                 os.environ.pop(name, None)
+
+    def test_every_finished_run_leaves_a_note(self):
+        """An unchanged week uploads no page, so the page cannot say that
+        anybody looked. The daily check reads this instead."""
+        self.run_main()
+        self.run_main(live=page_of(2))
+        self.assertIn("unchanged", self.out.getvalue())
+        self.assertEqual(len(self.store.notes), 2)
+        key, note, kind, cache = self.store.notes[1]
+        self.assertEqual((key, kind, cache), ("checked.json", "application/json", "no-cache"))
+        self.assertEqual(note["warnings"], [])
+        self.assertRegex(note["checked"], r"^\d{4}-\d\d-\d\dT[\d:]+\+00:00$")
+
+    def test_a_refused_run_leaves_none(self):
+        with self.assertRaises(SystemExit):
+            self.run_main(built=1, live=page_of(2))
+        self.assertEqual(self.store.notes, [])
+
+    def test_the_note_carries_what_the_build_warned_of(self):
+        def build():
+            print("warning: a lesson with no time", file=sys.stderr)
+            print("something else", file=sys.stderr)
+            return page_of(2), 2, 200
+        self.publish.build = build
+        said = io.StringIO()
+        keep = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = self.out, said
+        try:
+            self.publish.main([])
+        finally:
+            sys.stdout, sys.stderr = keep
+        self.assertEqual(self.store.notes[0][1]["warnings"], ["warning: a lesson with no time"])
+        self.assertIn("something else", said.getvalue(), "the log lost a line")
 
     def test_the_first_run_publishes_the_timetable(self):
         """Nothing live yet. The timetable goes up and the cache is told. Only

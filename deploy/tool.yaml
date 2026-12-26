@@ -57,6 +57,11 @@ Parameters:
     Default: cron(20 3 * * ? *)
     Description: When the nightly rebuild runs. 03:20 UTC by default.
 
+  ToolPrefix:
+    Type: String
+    Default: timetable
+    Description: The path under the site this tool publishes to.
+
 Conditions:
   Alarming: !Not [!Equals [!Ref AlarmTopicArn, ""]]
 
@@ -231,7 +236,10 @@ Resources:
       Name: !Join ["-", [!Join ["-", !Split [".", !Ref DomainName]], "rebuild"]]
       Description: Rebuild the timetable from the school's public data
       ScheduleExpression: !Ref Schedule
-      State: ENABLED
+      # Off. EduPage refuses this function's address for weeks at a time, so a
+      # Mac publishes instead; see LocalPublisher and `deploy.sh mac`. The
+      # function stays for the publish workflow, for when EduPage lets it.
+      State: DISABLED
       Targets:
         - Id: build
           Arn: !GetAtt BuildFunction.Arn
@@ -244,6 +252,33 @@ Resources:
       Action: lambda:InvokeFunction
       Principal: events.amazonaws.com
       SourceArn: !GetAtt BuildSchedule.Arn
+
+  # Who the Mac publishes as. Its key does not expire, because the job runs
+  # with nobody there to log in, so what it can do is as little as the job
+  # needs: replace this tool's page and note, and tell the cache. The key itself
+  # is made by `deploy.sh mac` and lives in that Mac's Keychain; a key made here
+  # would sit in the stack for anybody who can read it.
+  LocalPublisher:
+    DeletionPolicy: Delete
+    Type: AWS::IAM::User
+    Properties:
+      UserName: !Join ["-", [!Join ["-", !Split [".", !Ref DomainName]], !Ref ToolPrefix, "publisher"]]
+      Policies:
+        - PolicyName: publish-the-page
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${BucketArn}/${ToolPrefix}/index.html"
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub "${BucketArn}/${ToolPrefix}/index.html"
+                  - !Sub "${BucketArn}/${ToolPrefix}/checked.json"
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${DistributionId}"
 
   PublishRole:
     DeletionPolicy: Delete
@@ -293,3 +328,5 @@ Outputs:
     Value: !Ref BuildFunction
   PublishRoleArn:
     Value: !GetAtt PublishRole.Arn
+  LocalPublisherName:
+    Value: !Ref LocalPublisher

@@ -8,6 +8,7 @@
 #   ./deploy.sh code      push the generator to the Lambda that runs nightly
 #   ./deploy.sh secrets   hand the stack's outputs to the GitHub repository
 #   ./deploy.sh publish   build and publish from here, without waiting
+#   ./deploy.sh mac       have this Mac publish twice a day, with a key of its own
 #
 # The site it publishes into is a stack of its own, at
 # https://github.com/nemecec/little-tools: the domain, the bucket, CloudFront
@@ -78,7 +79,8 @@ stack)
       "BucketArn=$(output "$SITE_STACK" BucketArn)" \
       "DistributionId=$(output "$SITE_STACK" DistributionId)" \
       "AlarmTopicArn=$(maybe_output "$SITE_STACK" AlarmTopicArn)" \
-      "GitHubRepo=$REPO"
+      "GitHubRepo=$REPO" \
+      "ToolPrefix=$PREFIX"
   "$here/deploy.sh" code
   ;;
 
@@ -143,8 +145,69 @@ publish)
     python3 "$here/publish.py"
   ;;
 
+mac)
+  # A clone, a key and a timetable for launchd. Safe to run again: the new key
+  # replaces the old one, which is deleted once the new one is in the Keychain.
+  user="$(maybe_output "$TOOL_STACK" LocalPublisherName)"
+  [ -n "$user" ] && [ "$user" != None ] ||
+    { echo "the stack has no publisher; run ./deploy.sh stack first" >&2; exit 1; }
+  label="${DOMAIN//./-}.$PREFIX"
+  home="$HOME/Library/Application Support/$label"
+  plist="$HOME/Library/LaunchAgents/$label.plist"
+  mkdir -p "$home" "$HOME/Library/LaunchAgents"
+  [ -d "$home/repo/.git" ] ||
+    GIT_CONFIG_GLOBAL=/dev/null git clone --quiet --depth 1 --branch main \
+      "https://github.com/$REPO.git" "$home/repo"
+
+  old="$(aws iam list-access-keys --user-name "$user" \
+    --query 'AccessKeyMetadata[].AccessKeyId' --output text)"
+  # From AWS to the Keychain down a pipe, so the secret is never an argument
+  # another process can list, never a file, and never printed.
+  aws iam create-access-key --user-name "$user" \
+    --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text |
+    while IFS=$'\t' read -r id secret; do
+      security delete-generic-password -s "$label" >/dev/null 2>&1 || true
+      printf 'add-generic-password -s "%s" -a "%s" -w "%s" -T /usr/bin/security\n' \
+        "$label" "$id" "$secret" | security -i
+    done
+  security find-generic-password -s "$label" >/dev/null 2>&1 ||
+    { echo "the key did not reach the Keychain" >&2; exit 1; }
+  for id in $old; do aws iam delete-access-key --user-name "$user" --access-key-id "$id"; done
+
+  # Before school, and early enough for the afternoon's check. A Mac that was
+  # asleep runs it on waking.
+  PLIST="$plist" LABEL="$label" APP="$home" \
+  SEARCH="$(dirname "$(type -P python3)"):$(dirname "$(type -P aws)"):/usr/bin:/bin" \
+  E_BUCKET="$(output "$SITE_STACK" BucketName)" \
+  E_DISTRIBUTION="$(output "$SITE_STACK" DistributionId)" \
+  E_GOATCOUNTER="${GOATCOUNTER:-$(maybe_output "$SITE_STACK" CounterSite)}" \
+  E_REPORT_ERRORS="$(maybe_output "$SITE_STACK" ReportErrors)" \
+  E_PREFIX="$PREFIX" E_AWS_REGION="$REGION" \
+  E_INITIAL_SCHOOL="${INITIAL_SCHOOL:-ProTERA}" E_INITIAL_CLASS="${INITIAL_CLASS:-8}" \
+  E_SITE_LANGUAGE="${SITE_LANGUAGE:-et}" python3 - <<'PLIST'
+import os, plistlib
+e = os.environ
+settings = {k[2:]: v for k, v in e.items() if k.startswith("E_") and v}
+with open(e["PLIST"], "wb") as fh:
+    plistlib.dump({
+        "Label": e["LABEL"],
+        "ProgramArguments": ["/bin/bash", e["APP"] + "/repo/deploy/local.sh", e["LABEL"]],
+        "EnvironmentVariables": dict(settings, PATH=e["SEARCH"]),
+        "StartCalendarInterval": [{"Hour": 6, "Minute": 30}, {"Hour": 13, "Minute": 30}],
+        "StandardOutPath": e["APP"] + "/log.txt",
+        "StandardErrorPath": e["APP"] + "/log.txt",
+        "ProcessType": "Background",
+    }, fh)
+PLIST
+  launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$plist"
+  echo "this Mac publishes as $user at 6.30 and 13.30"
+  echo "  now:  launchctl kickstart gui/$(id -u)/$label"
+  echo "  log:  $home/log.txt"
+  ;;
+
 *)
-  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
   ;;
 esac

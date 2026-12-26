@@ -570,12 +570,12 @@ palette.
 
 `deploy/` puts the page on the public internet at
 [little.tools/timetable](https://little.tools/timetable/). It is a private S3
-bucket in Frankfurt behind CloudFront. A nightly EventBridge schedule runs this
-generator in Lambda and writes the result back.
+bucket in Frankfurt behind CloudFront. A Mac runs this generator twice a day and
+writes the result there, because EduPage refuses the addresses AWS and GitHub
+send from.
 
 Nothing sits in the request path, so a failed build leaves the previous page in
-service. The workflow authenticates with a short-lived OIDC token rather than a
-stored key. See [deploy/README.md](deploy/README.md). The cost is about $0.50 a
+service. The Mac holds a key that can replace this one page and nothing else. See [deploy/README.md](deploy/README.md). The cost is about $0.50 a
 month for the hosted zone. Everything else stays inside the free tiers.
 
 Every page names itself unofficial under its heading, beside a link to the
@@ -1790,20 +1790,14 @@ is wrong.
 
 `.github/workflows/watch.yml` runs `tests/js/live.mjs` at one o'clock UTC on
 weekdays, which is four in the afternoon in Estonia through the summer and
-three through the winter. It builds the page from what the school published
-that morning and renders every class exactly as the golden records are
-rendered. Then it asks two questions.
+three through the winter. It reads the live page and renders every class exactly
+as the golden records are rendered. Then it asks three questions.
 
-The answers are asked for rather than fetched. **The school's server does not
-answer a GitHub runner.** A connection to it times out over IPv4, and a runner
-has no route to its IPv6 address. A failed connect names every address and
-what each one did, because Python's own error names only the last (see
-*Talking to EduPage*). AWS is answered normally,
-which is why the nightly rebuild has always worked. So the workflow assumes the
-role it already holds, asks the build Lambda with `{"fetch": true}`, and gets
-the school's own responses back gzipped into one tar — about seventy kilobytes,
-where a reply may be six megabytes. `deploy/unpack.py` writes them out. Only
-the fetch happens in AWS: nothing is rendered there and nothing is published.
+It reads the live page, and not the school, because **the school's server does
+not answer a GitHub runner.** A connection to it times out over IPv4, and a
+runner has no route to its IPv6 address. A failed connect names every address
+and what each one did, because Python's own error names only the last (see
+*Talking to EduPage*).
 
 That is worth knowing before adding any other job that reads from the school.
 `check.yml` has a `build` job that fetches, gated on manual dispatch, and it
@@ -1848,12 +1842,13 @@ move goes on failing until somebody has read the page and accepted it:
 
     run the workflow by hand with "accept" ticked
 
-The afternoon is the point. The rebuild that reaches the site runs in the
-middle of the night, and a failure then is a failure nobody can answer. This
-leaves the rest of the working day, and the page that is live stays live
-meanwhile.
+The third is whether anybody is still updating the page. Every run on the Mac
+that gets to the end leaves `checked.json` beside the page, with the time and
+whatever the build warned of. The check fails when that is more than four days
+old, or when it carries a warning: a lesson the day plan has no time for is a
+lesson that is not drawn.
 
-Two things it does not do. It does not stop the nightly publish — that has a
+Two things it does not do. It does not stop a publish — that has a
 guard of its own, which refuses to replace the live page with one carrying
 fewer timetables. And it does not know the difference between the school moving
 a lesson and us changing the renderer, so it records a hash of `tt.py` and
